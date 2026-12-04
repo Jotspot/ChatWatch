@@ -79,7 +79,7 @@ Launch with `-DemoMode YES` (Xcode: Product → Scheme → Edit Scheme → Run �
 
 ## Sideloading
 
-Add the [app source](https://github.com/Jotspot/altstore-source) (AltStore source format) to a sideload store that can install Apple Watch apps, such as FlareStore. AltStore and SideStore can't install watch apps.
+An app source for sideload stores that can install Apple Watch apps (such as FlareStore) is coming soon. AltStore and SideStore can't install watch apps.
 
 ## License
 
