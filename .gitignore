@@ -1,0 +1,15 @@
+# Xcode
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.ipa
+*.xcarchive
+.device-build/
+
+# macOS
+.DS_Store
+
+# Local secrets, if you keep any outside the app
+*.xcconfig.local
+Secrets.swift
