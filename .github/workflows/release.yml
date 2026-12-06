@@ -1,0 +1,87 @@
+name: Build & Release
+
+# Every push to main builds an unsigned, watch-only ChatWatch.ipa and attaches it to
+# the release for the project's MARKETING_VERSION (tag v<version>). Pushing
+# again without changing the version replaces that release's IPA; bump
+# MARKETING_VERSION to start a new release. A sideload store that can install
+# Apple Watch apps (FlareStore) re-signs it. repo.mistr.uk links to this IPA.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "README.md"
+      - "LICENSE"
+      - "CLAUDE.md"
+      - "screenshots/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk watchos --show-sdk-version
+
+      - name: Read version
+        id: version
+        run: |
+          VERSION=$(xcodebuild -project ChatWatch.xcodeproj -scheme ChatWatch -sdk watchos -configuration Release -showBuildSettings 2>/dev/null | awk -F' = ' '/ MARKETING_VERSION /{print $2; exit}')
+          [ -n "$VERSION" ] || { echo "::error::Couldn't read MARKETING_VERSION"; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: |
+          xcodebuild -project ChatWatch.xcodeproj -scheme ChatWatch -sdk watchos -configuration Release \
+            -derivedDataPath build \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package ChatWatch.ipa
+        run: |
+          APP=build/Build/Products/Release-watchos/ChatWatch.app
+          [ -d "$APP" ] || { echo "::error::$APP not found"; ls build/Build/Products; exit 1; }
+          rm -rf Payload ChatWatch.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          ditto -c -k --sequesterRsrc --keepParent Payload ChatWatch.ipa
+          unzip -l ChatWatch.ipa | tail -1
+          stat -f '%z bytes' ChatWatch.ipa
+          shasum -a 256 ChatWatch.ipa > SHA256SUMS
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ChatWatch-${{ steps.version.outputs.version }}-build${{ github.run_number }}
+          path: ChatWatch.ipa
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cat > notes.md <<NOTES
+          ChatWatch $VERSION (build ${{ github.run_number }}).
+
+          Unsigned, watch-only IPA. For now it installs only with FlareStore (paid, with Apple Watch support): add https://repo.mistr.uk as a source. AltStore, SideStore and other stores can't install Apple Watch apps.
+          NOTES
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            git tag -f "$TAG"
+            git push -f origin "refs/tags/$TAG"
+            gh release upload "$TAG" ChatWatch.ipa SHA256SUMS --clobber
+            gh release edit "$TAG" --title "ChatWatch $VERSION" --latest --notes-file notes.md
+          else
+            gh release create "$TAG" ChatWatch.ipa SHA256SUMS --title "ChatWatch $VERSION" --target "$GITHUB_SHA" --latest --notes-file notes.md
+          fi
